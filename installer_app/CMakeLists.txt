@@ -12,3 +12,14 @@ if(MSVC)
     target_link_options(HtsSetup PRIVATE
         "/MANIFEST:EMBED" "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
 endif()
+
+if(WIN32)
+    # Kleiner Starter ohne Qt (statische Laufzeit): wird mit den Nutzdaten zur einzelnen Setup-EXE
+    add_executable(HtsStub WIN32 stub.cpp)
+    set_property(TARGET HtsStub PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    target_compile_definitions(HtsStub PRIVATE UNICODE _UNICODE)
+    if(MSVC)
+        target_link_options(HtsStub PRIVATE
+            "/MANIFEST:EMBED" "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'")
+    endif()
+endif()

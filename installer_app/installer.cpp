@@ -29,11 +29,19 @@ Installer::Installer(bool uninstall, QObject *parent) : QObject(parent), m_unins
         base = QDir::homePath();
     m_dir = QDir::toNativeSeparators(base + "/" + kAppName);
     if (m_uninstall) {
-        m_dir = QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
+        // Die Deinstallation liegt im Unterordner "Deinstallation" des Programmordners
+        QDir d(QCoreApplication::applicationDirPath());
+        d.cdUp();
+        m_dir = QDir::toNativeSeparators(d.absolutePath());
         return;
     }
-    // Nutzdaten hinten an der eigenen Datei suchen
-    QFile self(QCoreApplication::applicationFilePath());
+    // Nutzdaten hinten an der Setup-Datei suchen (--source <Datei>, sonst die eigene Datei)
+    m_sourceFile = QCoreApplication::applicationFilePath();
+    const QStringList args = QCoreApplication::arguments();
+    const int si = args.indexOf("--source");
+    if (si >= 0 && si + 1 < args.size())
+        m_sourceFile = args.at(si + 1);
+    QFile self(m_sourceFile);
     if (self.open(QIODevice::ReadOnly) && self.size() > 16) {
         self.seek(self.size() - 16);
         const QByteArray tail = self.read(16);
@@ -176,7 +184,7 @@ void Installer::start()
     setProgress(0.01, "Dateien werden vorbereitet …");
     if (m_zipPath.isEmpty()) {
         m_zipPath = QDir::tempPath() + "/hts_payload.zip";
-        QFile in(QCoreApplication::applicationFilePath()), out(m_zipPath);
+        QFile in(m_sourceFile), out(m_zipPath);
         if (!in.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             fail("Die Dateien konnten nicht vorbereitet werden (Schreibrechte im temporären Ordner?).");
             return;
@@ -199,24 +207,32 @@ void Installer::start()
 
 void Installer::extract()
 {
+    const QString un = m_dir + "/Deinstallation";
 #ifdef Q_OS_WIN
     const QString script = QString(
         "$ErrorActionPreference='Stop'\n"
         "Add-Type -AssemblyName System.IO.Compression.FileSystem\n"
-        "$zip=%1; $dir=%2\n"
-        "$z=[IO.Compression.ZipFile]::OpenRead($zip); $n=$z.Entries.Count; $i=0\n"
-        "foreach($e in $z.Entries){ $t=Join-Path $dir $e.FullName\n"
+        "$zip=%1; $app=%2; $ui=%3\n"
+        "$z=[IO.Compression.ZipFile]::OpenRead($zip)\n"
+        "$list=@($z.Entries | Where-Object { $_.FullName -like 'app/*' -or $_.FullName -like 'ui/*' }); $n=$list.Count; $i=0\n"
+        "foreach($e in $list){\n"
+        " if($e.FullName -like 'app/*'){ $t=Join-Path $app $e.FullName.Substring(4) } else { $t=Join-Path $ui $e.FullName.Substring(3) }\n"
         " if($e.FullName.EndsWith('/')){ New-Item -ItemType Directory -Force $t | Out-Null }\n"
         " else { New-Item -ItemType Directory -Force (Split-Path $t) | Out-Null; [IO.Compression.ZipFileExtensions]::ExtractToFile($e,$t,$true) }\n"
         " $i++; Write-Output \"P $i $n\" }\n"
-        "$z.Dispose()\n").arg(psQuote(QDir::toNativeSeparators(m_zipPath)), psQuote(QDir::toNativeSeparators(m_dir)));
+        "$z.Dispose()\n").arg(psQuote(QDir::toNativeSeparators(m_zipPath)), psQuote(QDir::toNativeSeparators(m_dir)),
+                              psQuote(QDir::toNativeSeparators(un)));
 #else
     const QString script = QString(
-        "import zipfile,sys,os\n"
-        "z=zipfile.ZipFile(%1); n=len(z.namelist())\n"
-        "for i,m in enumerate(z.namelist(),1):\n"
-        "    z.extract(m,%2); print('P',i,n,flush=True)\n")
-        .arg("'" + m_zipPath + "'", "'" + m_dir + "'");
+        "import zipfile,os\n"
+        "z=zipfile.ZipFile('%1'); app='%2'; ui='%3'\n"
+        "ms=[m for m in z.namelist() if m.startswith('app/') or m.startswith('ui/')]; n=len(ms)\n"
+        "for i,m in enumerate(ms,1):\n"
+        "    t=os.path.join(app,m[4:]) if m.startswith('app/') else os.path.join(ui,m[3:])\n"
+        "    if m.endswith('/'): os.makedirs(t,exist_ok=True)\n"
+        "    else:\n"
+        "        os.makedirs(os.path.dirname(t),exist_ok=True); open(t,'wb').write(z.read(m))\n"
+        "    print('P',i,n,flush=True)\n").arg(m_zipPath, m_dir, un);
 #endif
     runScript(script, [this](bool ok) {
         QFile::remove(m_zipPath);
@@ -253,9 +269,7 @@ void Installer::shortcuts()
 void Installer::registerApp()
 {
     setProgress(0.94, "Deinstallation wird eingerichtet …");
-    const QString un = m_dir + "/Deinstallieren.exe";
-    QFile::remove(un);
-    QFile::copy(QCoreApplication::applicationFilePath(), un);   // der Installer deinstalliert sich selbst (--deinstallieren)
+    const QString un = m_dir + "/Deinstallation/HtsSetup.exe";   // wurde beim Entpacken mitgeliefert
 #ifdef Q_OS_WIN
     QSettings reg(kRegKey, QSettings::NativeFormat);
     reg.setValue("DisplayName", kAppName);

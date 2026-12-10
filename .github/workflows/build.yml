@@ -44,7 +44,11 @@ jobs:
 
       - name: Animierten Installer packen
         shell: pwsh
-        run: ./scripts/pack_installer.ps1 -Setup build\installer_app\HtsSetup.exe
+        run: |
+          New-Item -ItemType Directory -Force deployui | Out-Null
+          Copy-Item build\installer_app\HtsSetup.exe deployui\
+          windeployqt --release --no-translations --compiler-runtime --qmldir installer_app\qml deployui\HtsSetup.exe
+          ./scripts/pack_installer.ps1
 
       - uses: actions/upload-artifact@v4
         with:

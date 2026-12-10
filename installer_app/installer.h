@@ -59,5 +59,6 @@ private:
     double m_progress = 0;
     QString m_status;
     QString m_zipPath;
+    QString m_sourceFile;
     QProcess *m_proc = nullptr;
 };
