@@ -446,7 +446,7 @@ void BenchmarkController::addDrivers()
 {
     const bool autoInstall = QSettings().value("drivers/auto", true).toBool();
     m_steps.push_back({ "System", "Treiber", autoInstall ? "Treiber prüfen und aktualisieren" : "Treiber prüfen",
-                        "Windows Update (Treiber)", autoInstall ? 30 : 10,
+                        "Windows Update (Treiber)", autoInstall ? 30.0 : 10.0,
         [autoInstall](std::atomic_bool &c, const Prog &) {
             Outcome o;
             DriverUpdater::Result r = DriverUpdater::run(false, c);
