@@ -1,0 +1,55 @@
+name: Windows-Installer bauen
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Qt installieren
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.7.*'
+          arch: win64_msvc2019_64
+          cache: true
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Werkzeuge laden (LibreHardwareMonitor, 7-Zip, DiskSpd)
+        shell: pwsh
+        run: ./scripts/fetch_tools.ps1
+
+      - name: Programm bauen
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release
+
+      - name: Qt-Bibliotheken zusammenstellen
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force deploy | Out-Null
+          Copy-Item build\HardwareTestStudio.exe deploy\
+          windeployqt --release --no-translations --compiler-runtime --qmldir qml deploy\HardwareTestStudio.exe
+          Copy-Item -Recurse third_party\tools deploy\tools
+
+      - name: Animierten Installer packen
+        shell: pwsh
+        run: ./scripts/pack_installer.ps1 -Setup build\installer_app\HtsSetup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HardwareTestStudioAI-Setup
+          path: dist/*.exe
+
+      - name: Release erstellen (nur bei Tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
